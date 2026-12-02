@@ -38,6 +38,8 @@ test("docstring that names a substitute for the question", () => {
   // other wording that announces what was formalized: a medium hint for the reviewer
   assert.equal(check("/-! This file states that case: 27abc ≤ (a + b + c)³ for a, b, c ≥ 0. -/\ntheorem main : (1 : ℕ) = 1 := sorry").severity, "medium");
   assert.equal(check("/-! Formalized here: for every N ≥ 1 the two sums agree. -/\ntheorem main : (1 : ℕ) = 1 := sorry").severity, "medium");
+  // the conjecture itself announced with "Formalized here", even next to "only conjecturally": medium, not high
+  assert.equal(check("/-! This sequence is only conjecturally integral. Formalized here: the integrality claim (this sequence is only\nconjecturally an integer sequence). -/\ntheorem main : (1 : ℕ) = 1 := sorry").severity, "medium");
   // a plain statement of the conjecture does not fire
   assert.equal(check("/-- Conjecture 8.4 of the paper, word for word. -/\ntheorem t : (2 : ℕ) + 2 = 4 := sorry"), undefined);
   assert.equal(check("/-! We state the conjecture exactly as the entry gives it. -/\ntheorem t : (2 : ℕ) + 2 = 4 := sorry"), undefined);

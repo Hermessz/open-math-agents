@@ -139,7 +139,7 @@ export function staticChecks(lean: string): StaticCheck[] {
   const sub = substitution.exec(docs);
   if (sub) {
     const near = docs.slice(sub.index, sub.index + sub[0].length + 220);
-    const weaker = /\b(?:classical|standard|textbook|well[- ]known|only|special case|the case|instance|examples?|finite range|recalled|itself|it uses|starts? from|modell?ed on|background|definition|smallest|first such|the (?:base|easy) case)\b/iu;
+    const weaker = /\b(?:classical|standard|textbook|well[- ]known|only(?!\s+conjectur)|special case|the case|instance|examples?|finite range|recalled|itself|it uses|starts? from|modell?ed on|background|definition|smallest|first such|the (?:base|easy) case)\b/iu;
     add("docstring-substitution", weaker.test(near) ? "high" : "medium",
       "The comments say what was formalized (\"Formalized here: …\"). Check it is the question asked, not a background theorem, an example or a special case of it.",
       firstLine(docs, substitution));
