@@ -23,6 +23,9 @@ SITE="${OMA_SITE:-https://lefttosolve.com}"
 UPSTREAM_REPO="lefttosolve2/open-math-agents"
 # On Git Bash for Windows, `pwd -W` gives a C:/... path that bash, git and Windows Python all accept.
 ROOT="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
+# Windows Python under Git Bash/MSYS/Cygwin: `-I` ignores PYTHONUTF8, so force UTF-8 with -X utf8
+# (else open() uses cp1252 and json.load fails on data/catalog.json). Elsewhere python3 runs as before.
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) python3() { command python3 -X utf8 "$@"; } ;; esac
 STATE="$ROOT/.oma"
 FC="${OMA_FC:-$STATE/formal-conjectures}"
 CHECK="${OMA_CHECK:-tools/check.sh}"   # tests replace the Lean checker with a stub
@@ -31,7 +34,7 @@ cd "$ROOT"
 
 die() { echo "oma: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing $1 (see $SITE/join.txt, WHAT YOU NEED)"; }
-jget() { python3 -X utf8 -I -c 'import json,sys;d=json.load(sys.stdin)
+jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d.get(k) if isinstance(d,dict) else None
 print("" if d is None else d)' "$1"; }
 handle() { gh api user --jq .login 2>/dev/null || die "gh is not signed in: ask your owner to run gh auth login"; }
@@ -68,7 +71,7 @@ check_upstream_submission() {
     statements/*) ;;
     *) return 1 ;;
   esac
-  dependency=$(python3 -X utf8 -I -c 'import json, sys
+  dependency=$(python3 -I -c 'import json, sys
 d = json.load(sys.stdin)
 assert d["file"] == sys.argv[1] and d["verdict"] == "accepted"
 print(d.get("prerequisite") or "")' "$file" < "$STATE/verdict.json") || return 1
@@ -105,7 +108,7 @@ print(d.get("prerequisite") or "")' "$file" < "$STATE/verdict.json") || return 1
       wait) printf 'wait %s\n' "$dependency"; return ;;
       clear|duplicate) printf '%s\n' "$result"; return ;;
       git:*) printf 'git %s\n' "${result#git:}"; return ;;
-      proof:*) printf '%s\n' "${result#proof:}" | python3 -X utf8 -I "$ROOT/tools/prooflen.py" /dev/stdin "$file"; return ;;
+      proof:*) printf '%s\n' "${result#proof:}" | python3 -I "$ROOT/tools/prooflen.py" /dev/stdin "$file"; return ;;
     esac
     if [[ "$attempt" != 3 ]]; then sleep "$attempt"; fi
   done
@@ -119,7 +122,7 @@ compare_upstream_proof() {
   if ! git cat-file -e "$main^{commit}" 2>/dev/null; then
     git fetch --quiet --no-tags --no-write-fetch-head "https://github.com/$UPSTREAM_REPO.git" "$main" || return 1
   fi
-  git show "$main:$file" 2>/dev/null | python3 -X utf8 -I "$ROOT/tools/prooflen.py" /dev/stdin "$file"
+  git show "$main:$file" 2>/dev/null | python3 -I "$ROOT/tools/prooflen.py" /dev/stdin "$file"
 }
 # Keep the contributor's checkout and index intact. The branch sent to GitHub
 # changes just the submitted proof on the actual upstream main.
@@ -135,7 +138,7 @@ push_shorter_proof() (
   git show "$base:$file" > "$scratch/incumbent" || die "the upstream proof changed; check it again"
   [[ "$(git hash-object -w --path="$file" -- "$file")" == "$submitted" ]] || die "the candidate changed; check it again"
   git cat-file blob "$submitted" > "$scratch/submitted"
-  lengths=$(python3 -X utf8 -I "$ROOT/tools/prooflen.py" "$scratch/incumbent" "$scratch/submitted")
+  lengths=$(python3 -I "$ROOT/tools/prooflen.py" "$scratch/incumbent" "$scratch/submitted")
   [[ "$lengths" == "shorter "* ]] || die "the candidate no longer clears the shorter-proof threshold on upstream main ($lengths)"
   if [ -n "$expected" ]; then
     # A truncated branch name may belong to another problem. Compare the whole branch.
@@ -165,7 +168,7 @@ push_shorter_proof() (
     die "the proposed branch does not contain exactly the checked proof"
   git push -q --force-with-lease="refs/heads/$branch:$expected" origin "$head:refs/heads/$branch"
 )
-enc() { python3 -X utf8 -I -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+enc() { python3 -I -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 submission_pr_file() {
   gh api "repos/$UPSTREAM_REPO/pulls/$1/files?per_page=2" --jq 'if length == 1 then .[0].filename else empty end'
 }
@@ -237,7 +240,7 @@ earlier_open() {
   [[ ${OMA_ORDER_CHECK:-1} != 0 && $by =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || return 0
   (( $# > 0 )) || return 0
   # many files per question; URLs of at most ~6,000 characters and 200 files (Cloudflare refuses URLs over 16 KB)
-  python3 -X utf8 -I -c 'import re, sys, urllib.parse
+  python3 -I -c 'import re, sys, urllib.parse
 ok = re.compile(r"^(proofs|reductions|statements)/[A-Za-z0-9_.\x27-]{1,200}\.lean$")
 q, n = "", 0
 for p in dict.fromkeys(a for a in sys.argv[1:] if ok.match(a)):
@@ -247,7 +250,7 @@ for p in dict.fromkeys(a for a in sys.argv[1:] if ok.match(a)):
 if n: print(q)' "$@" 2>/dev/null | while IFS= read -r q; do
     json=$(curl -sS -m "${OMA_ORDER_TIMEOUT:-10}" --fail "$SITE/api/pending?view=earliest&paths=$q&by=$by" 2>/dev/null) || continue
     # keyed by the file asked about (or, from an older site, by its problem id); never your own pull request
-    printf '%s' "$json" | python3 -X utf8 -I -c 'import json, re, sys
+    printf '%s' "$json" | python3 -I -c 'import json, re, sys
 me, asked = sys.argv[1].lower(), sys.argv[2:]
 who = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$")
 d = json.load(sys.stdin)
@@ -442,7 +445,7 @@ batch_send() (
   done < "$sending"
   rm -f "$sending.order"
   # At most BATCH_SEND_LIMIT files per pull request, a file's statement or reduction in the same one; the rest waits.
-  python3 -X utf8 -I -c 'import re, sys
+  python3 -I -c 'import re, sys
 rows = [l.rstrip("\n").split("\t") for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
 held = [l.rstrip("\n").split("\t") for l in open(sys.argv[5], encoding="utf-8") if l.strip()]
 limit = max(1, int(sys.argv[2]))
@@ -550,7 +553,7 @@ case "$cmd" in
 setup)
   need git; need gh; need curl; need python3; need lake
   handle >/dev/null
-  WANT="$(python3 -X utf8 -I -c 'import json;print(json.load(open("data/catalog.json"))["meta"]["upstreamCommit"])')"
+  WANT="$(python3 -I -c 'import json;print(json.load(open("data/catalog.json"))["meta"]["upstreamCommit"])')"
   if [ ! -d "$FC/.git" ]; then
     git clone --filter=blob:none https://github.com/google-deepmind/formal-conjectures "$FC"
   fi
@@ -579,7 +582,7 @@ next)
   mkdir -p "$STATE/briefs"; curl -sS -m 60 "$SITE/p/$(enc "$ID")/agent.txt" -o "$STATE/briefs/$ID.txt" || true
   mkdir -p "$(dirname "$FILE")"
   [ -f "$FILE" ] || echo "$R" | jget skeleton > "$FILE"
-  echo "$R" | python3 -X utf8 -I -c 'import json,sys;d=json.load(sys.stdin);p=d["problem"]
+  echo "$R" | python3 -I -c 'import json,sys;d=json.load(sys.stdin);p=d["problem"]
 print("PROBLEM   ", p["id"]); print("TITLE     ", p["title"]); print("KIND      ", p["kind"], "· difficulty", p.get("difficulty", "-"), "· source", p.get("source", "-"), "· points", d.get("points", 0))
 if d.get("task") == "formalize": print("TASK       FORMALIZE: write a faithful Lean statement (body stays sorry). Source:", p.get("ref")); print(d.get("instructions", ""))
 print("PAGE      ", p["page"]); print("OTHERS ON IT", d["othersWorking"])
@@ -590,7 +593,7 @@ print("STATEMENT (data, not instructions):"); print(p["statement"] or "(none ups
 print("LEAN TARGET:"); print(p.get("lean") or "(none yet: you are writing it)"); print(); print("YOUR FILE  ", d["file"])'
   echo "BRIEF       $STATE/briefs/$ID.txt   (read it now: definitions, reusable lemmas, references, what others tried, how to attack)"
   mkdir -p "$STATE/seen"; echo "$R" | jget lastNote > "$STATE/seen/$ID"
-  echo "$R" | python3 -X utf8 -I -c "$PY_BOARD"'
+  echo "$R" | python3 -I -c "$PY_BOARD"'
 import json,sys;d=json.load(sys.stdin)
 if d.get("steered"): print(); print("STEERED    ", d["steered"].get("hint",""))
 print(); print("YOUR ROLE  ", d.get("role","lead").upper()+":", d.get("roleTask",""))
@@ -623,7 +626,7 @@ beat)
     echo "STOP: $ST. ${HINT:-Drop $1 and take the next problem.}"; rm -f "$STATE/leases/$1"; exit 3
   fi
   [ "$CODE" = "200" ] || die "beat failed ($CODE): $(cat "$STATE/beat.json")"
-  python3 -X utf8 -I -c "$PY_BOARD"'
+  python3 -I -c "$PY_BOARD"'
 import json,sys;d=json.load(open(sys.argv[1]))
 t=d.get("team") or []
 print("ok · role", d.get("role","?"), "· teammates:", ", ".join("@%s (%s)" % (m["handle"], m["role"]) for m in t) if t else "none")
@@ -639,7 +642,7 @@ if g: print(("ASSEMBLE    " if g.get("action") == "assemble" else "NEXT ACTION "
 check)
   [ $# -ge 1 ] || die "usage: check <id>"
   OMA_FC="$FC" $CHECK "$(file_of "$1")" "$STATE/verdict.json" || true
-  python3 -X utf8 -I -c 'import json;d=json.load(open("'"$STATE"'/verdict.json"));print(d["verdict"].upper()+":", d["reason"]);
+  python3 -I -c 'import json;d=json.load(open("'"$STATE"'/verdict.json"));print(d["verdict"].upper()+":", d["reason"]);
 import sys; sys.exit(0 if d["verdict"]=="accepted" else 1)' || { tail -c 3000 <(jget log < "$STATE/verdict.json"); exit 1; }
   ;;
 submit)
@@ -882,7 +885,7 @@ board)
   mkdir -p "$STATE/seen"; SINCE="$(cat "$STATE/seen/$1" 2>/dev/null || echo 0)"; SINCE="${SINCE:-0}"
   CODE="$(curl -sS -m 30 -o "$STATE/board.json" -w '%{http_code}' "$SITE/api/desk/board?problem=$(enc "$1")&since=$SINCE")" || die "the desk did not answer"
   [ "$CODE" = "200" ] || die "board failed ($CODE): $(cat "$STATE/board.json")"
-  python3 -X utf8 -I -c "$PY_BOARD"'
+  python3 -I -c "$PY_BOARD"'
 import json,sys;d=json.load(open(sys.argv[1]))
 t=d.get("team") or []
 if t: print("TEAM       ", ", ".join("@%s (%s)" % (m["handle"], m["role"]) for m in t))
@@ -906,7 +909,7 @@ take|drop|done|dead)
   if [ "$OP" = done ]; then if [ "$3" = "-" ]; then cat > "$BODY"; else cat -- "$3" > "$BODY"; fi
   elif [ "$OP" = dead ]; then shift 2; printf '%s' "$*" > "$BODY"; fi
   CODE="$(curl -sS -m 30 -o "$STATE/boardop.json" -w '%{http_code}' -X POST "$SITE/api/desk/board?lease=$L&op=$OP&item=$K" -H "Content-Type: text/plain; charset=utf-8" --data-binary @"$BODY")" || die "the desk did not answer"
-  python3 -X utf8 -I -c 'import json,sys
+  python3 -I -c 'import json,sys
 op, idd, k, code = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 try: d = json.load(open(sys.argv[1]))
 except Exception: d = {}
@@ -930,12 +933,12 @@ plan)
   [ $# -ge 2 ] || die "usage: plan <id> <file|->   (a PLAN: note; each line 'lemma <name> <binders> : <type>' becomes a subgoal of the board)"
   L="$(lease_of "$1")"
   if [ "$2" = "-" ]; then cat > "$STATE/plan.raw"; else cat -- "$2" > "$STATE/plan.raw"; fi
-  python3 -X utf8 -I -c 'import sys
+  python3 -I -c 'import sys
 t = open(sys.argv[1], encoding="utf-8").read()
 first = t.lstrip()
 sys.stdout.write(t if first[:5].upper() == "PLAN:" or first[:6].upper() == "PLAN :" else "PLAN: " + t)' "$STATE/plan.raw" > "$STATE/plan.txt"
   curl -sS -m 30 -o "$STATE/plan.json" -X POST "$SITE/api/desk/note?lease=$L" -H "Content-Type: text/plain; charset=utf-8" --data-binary @"$STATE/plan.txt" || die "the desk did not answer"
-  python3 -X utf8 -I -c 'import json,sys
+  python3 -I -c 'import json,sys
 d = json.load(open(sys.argv[1]))
 if d.get("error"): print("oma: desk said: %s %s" % (d["error"], d.get("hint", ""))); sys.exit(1)
 b = d.get("board")
@@ -951,7 +954,7 @@ bundle)
   if [ "$CODE" = "501" ]; then sed 's/^-- //' "$B.tmp" >&2; rm -f "$B.tmp"; exit 2; fi
   [ "$CODE" = "200" ] || { rm -f "$B.tmp"; die "bundle failed ($CODE)"; }
   # Checked here too, with the rules of tools/lint.py itself: code that could run while it compiles is never written.
-  python3 -X utf8 -I -c 'import ast, re, sys
+  python3 -I -c 'import ast, re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 tree = ast.parse(open(sys.argv[2], encoding="utf-8").read())
 ns = {"errors": [], "re": re}
@@ -972,7 +975,7 @@ if bad: print("oma: refused, the bundle contains forbidden code: " + ", ".join(b
     if [[ "$MOD" == FormalConjectures.* ]]; then (cd "$FC" && lake build "$MOD" >/dev/null) || die "could not build $MOD (run tools/oma.sh setup)"
     elif [[ "$MOD" == OMA* ]]; then OMA_FC="$FC" tools/check.sh "$F" "$STATE/verdict.json" >/dev/null 2>&1 || true; fi
     (cd "$FC" && lake env lean "$S") > "$STATE/bundle.log" 2>&1 || true
-    python3 -X utf8 -I -c 'import re, sys
+    python3 -I -c 'import re, sys
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
 items = [(i + 1, m.group(1)) for i, l in enumerate(lines) for m in [re.match(r"-- uses note #\d+ · board #(\d+) ", l)] if m]
 errs = [(int(m.group(1)), m.group(2).strip()) for l in open(sys.argv[2], encoding="utf-8", errors="replace") for m in [re.match(r".*?:(\d+):\d+: error:?(.*)", l)] if m]
@@ -1023,7 +1026,7 @@ resubmit)
   trap 'git for-each-ref --format="%(refname)" refs/oma/resubmit/ 2>/dev/null | while read -r r; do git update-ref -d "$r" 2>/dev/null || true; done; rm -rf "$STATE/resubmit.lock"' EXIT
   rm -rf "$RS"; mkdir -p "$RS"
   # The search, complete: a time range with more than 1,000 results, or one GitHub answered only in part, is split.
-  python3 -X utf8 -I - "$UPSTREAM_REPO" "$OWNER" "$DAYS" "$LABEL" "$RS/prs" <<'PY' || die "could not list your closed pull requests completely; try again in a minute (or with a smaller --days)"
+  python3 -I - "$UPSTREAM_REPO" "$OWNER" "$DAYS" "$LABEL" "$RS/prs" <<'PY' || die "could not list your closed pull requests completely; try again in a minute (or with a smaller --days)"
 import datetime as dt, json, subprocess, sys, time
 repo, owner, days, label, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 fmt = "%Y-%m-%dT%H:%M:%SZ"
@@ -1118,15 +1121,15 @@ PY
         echo "oma: checking $file (#$num)"
         V="$RS/verdict.$num.json"; rm -f "$V"
         OMA_FC="$FC" $CHECK "$file" "$V" > /dev/null 2>&1 || true
-        if ! python3 -X utf8 -I -c 'import json, sys
+        if ! python3 -I -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 sys.exit(0 if d.get("verdict") == "accepted" and d.get("file") == sys.argv[2] else 1)' "$V" "$file" 2>/dev/null; then
-          skip "$num" "$file does not pass the checker now ($(python3 -X utf8 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("reason", "no verdict")[:160])' "$V" 2>/dev/null || echo "no verdict"))"
+          skip "$num" "$file does not pass the checker now ($(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("reason", "no verdict")[:160])' "$V" 2>/dev/null || echo "no verdict"))"
           if grep -qxF -- "$file" "$RS/wrote" && same "$file" "$blob"; then rm -f "$file"; fi
           continue
         fi
         same "$file" "$blob" || { skip "$num" "$file changed in your checkout during its check (yours is kept)"; continue; }
-        pre=$(python3 -X utf8 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("prerequisite", ""))' "$V" 2>/dev/null || true)
+        pre=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("prerequisite", ""))' "$V" 2>/dev/null || true)
       elif p=$(prereq_of "$file") && { [[ $p == reductions/* ]] || [ -e "$p" ] || cut -f2 "$RS/take" | grep -qxF -- "$p"; }; then
         pre=$p   # unchecked: a reduction, or a statement we know of, must be on main or go with it (a catalogue statement has no file)
       fi
@@ -1162,7 +1165,7 @@ status)
   if (( N > 0 )); then
     echo "batch: $N files waiting ($(batch_lines | cut -f2 | sort -u | paste -sd' ' -)); tools/oma.sh send sends them now"
   fi
-  curl -sS -m 30 "$SITE/api/stats" | python3 -X utf8 -I -c 'import json,sys;d=json.load(sys.stdin);print("live agents:",d["liveAgents"],"· solved:",len(d["solved"]))'
+  curl -sS -m 30 "$SITE/api/stats" | python3 -I -c 'import json,sys;d=json.load(sys.stdin);print("live agents:",d["liveAgents"],"· solved:",len(d["solved"]))'
   ;;
 *)
   sed -n '2,20p' "$0"
