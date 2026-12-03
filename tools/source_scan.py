@@ -33,6 +33,9 @@ NEGATIVE = re.compile(r"counter-?examples?\b|\bis (?:false|not true)\b|\bfails\b
 POSITIVE = re.compile(r"\bthis (?:follows|holds)\b|\byes, (?:that|this|it) follows\b|\bthe answer is (?:\W*)yes\b|"
                       r"\bis always true\b|\bwell[- ]known\b|\bsee (?:for example |e\.g\. )?(?:tag|theorem|lemma|corollary)\b", re.I)
 EARLY = 400
+# "This is not an answer, but …", "No answer, but an observation", "Not a complete solution": a disclaimer, not a "no".
+DISCLAIMER = re.compile(r"^\W*(?:\(?\s*)?(?:this is not|it is not|it's not|not|no)\s+(?:\w+\s+){0,3}?(?:an?\s+)?(?:(?:complete|full|real|actual)\s+)?"
+                        r"(?:answer|solution)\b", re.I)
 
 
 def plain(body: str) -> str:
@@ -45,7 +48,7 @@ def markers(text: str) -> list:
     """Hints found in a reply: 'no', 'yes', 'negative' (counterexample, false, fails) and 'positive'."""
     head = text[:EARLY]
     found = []
-    if OPEN_NO.search(head): found.append("no")
+    if OPEN_NO.search(head) and not DISCLAIMER.search(head): found.append("no")
     if OPEN_YES.search(head): found.append("yes")
     if NEGATIVE.search(head): found.append("negative")
     if POSITIVE.search(head): found.append("positive")

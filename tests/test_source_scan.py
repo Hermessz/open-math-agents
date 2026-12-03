@@ -36,6 +36,14 @@ class Markers(unittest.TestCase):
         self.assertNotIn("no", s.markers(text))
         self.assertEqual(s.markers("Have you looked at the work of Ibragimov and Maslova?"), [])
 
+    def test_not_an_answer_disclaimer_is_not_a_no(self):
+        for text in ("This is not an answer, but it's too long for comments.", "No answer, but an observation and a suggestion.",
+                     "This is not a complete answer, but clears up some of the confusion.", "It is not an answer to your question, but",
+                     "(This is not an answer to the OP's question 1, only an extended comment"):
+            self.assertNotIn("no", s.markers(text), text)
+        self.assertIn("no", s.markers("No — not in any useful Diophantine sense."))
+        self.assertIn("no", s.markers("This is not true in general: take n = 2."))
+
     def test_plain_strips_html_and_entities(self):
         self.assertEqual(s.plain("<p>Bj&#248;rn&nbsp;says <b>no</b>.</p>\n"), "Bjørn says no .")
 
