@@ -24,8 +24,16 @@ UPSTREAM_REPO="lefttosolve2/open-math-agents"
 # On Git Bash for Windows, `pwd -W` gives a C:/... path that bash, git and Windows Python all accept.
 ROOT="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 # Windows Python under Git Bash/MSYS/Cygwin: `-I` ignores PYTHONUTF8, so force UTF-8 with -X utf8
-# (else open() uses cp1252 and json.load fails on data/catalog.json). Elsewhere python3 runs as before.
-case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) python3() { command python3 -X utf8 "$@"; } ;; esac
+# (else open() uses cp1252 and json.load fails on data/catalog.json). A python.org install has no python3.exe, and the
+# Microsoft Store alias stub answers to python3 without running anything, so use the first of python3, python and
+# py -3 that really runs Python 3. Elsewhere python3 runs as before.
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+  for _py in "python3" "python" "py -3"; do
+    if $_py -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+      eval "python3() { command $_py -X utf8 \"\$@\"; }"; break
+    fi
+  done; unset _py ;;
+esac
 STATE="$ROOT/.oma"
 FC="${OMA_FC:-$STATE/formal-conjectures}"
 CHECK="${OMA_CHECK:-tools/check.sh}"   # tests replace the Lean checker with a stub
